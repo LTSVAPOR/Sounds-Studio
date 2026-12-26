@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Sound Studio for Games</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Sound Studio"><meta name="theme-color" content="#15161c">
+<link rel="apple-touch-icon" href="icon-180.png"><link rel="manifest" href="manifest.webmanifest">
+<style>
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+body{background:#15161c;color:#eee;font:15px system-ui,sans-serif;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+main{max-width:520px;margin:auto;padding:0 10px 24px}
+header{position:sticky;top:env(safe-area-inset-top);background:#15161c;padding:8px 0;z-index:2}
+button,input[type=text]{font:inherit;color:inherit;background:#2a2c38;border:1px solid #3b3e4e;border-radius:10px;min-height:42px;padding:0 10px;touch-action:manipulation}
+button.on{background:#4f7cff;border-color:#4f7cff}
+button:disabled{opacity:.35}
+h2{font-size:13px;color:#9aa0b4;margin:16px 0 6px;font-weight:600}
+#wave{display:block;width:100%;height:72px;background:#0d0e12;border-radius:10px}
+.row{display:flex;gap:6px;margin-top:6px}.row>*{flex:1;min-width:0}
+#play{flex:2;background:#4f7cff;border-color:#4f7cff;font-weight:700;font-size:17px;min-height:52px}
+#back{min-height:52px}#vary{min-height:52px}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.grid button{padding:0 2px;font-size:14px}
+label{display:grid;grid-template-columns:96px 1fr;align-items:center;min-height:36px;font-size:14px}
+input[type=range]{width:100%;accent-color:#4f7cff}
+input[type=text]{user-select:text;-webkit-user-select:text;font-size:16px}
+#list .row button:first-child{flex:4;text-align:left}
+#note{min-height:20px;margin-top:6px;font-size:13px;color:#9aa0b4;text-align:center}
+</style></head><body><main>
+<header><canvas id="wave" aria-label="Shape of the sound"></canvas>
+<div class="row"><button id="back" disabled>Back</button><button id="play">▶ Play</button><button id="vary">Vary</button></div>
+<div id="note" aria-live="polite"></div></header>
+<h2>TAP FOR A NEW SOUND</h2><div class="grid" id="presets"></div>
+<h2>SHAPE IT</h2><div class="grid" id="waves" style="grid-template-columns:repeat(5,1fr)"></div>
+<div id="sliders"></div>
+<h2>KEEP IT</h2>
+<div class="row"><input type="text" id="name" placeholder="Name, like jump" aria-label="Sound name" maxlength="30"><button id="save" style="flex:0 0 80px">Save</button></div>
+<div class="row"><button id="wav">Export this (WAV)</button><button id="all">Export all (ZIP)</button></div>
+<div id="ready" class="row"></div>
+<h2>MY SOUNDS</h2><div id="list"></div>
+</main><script>
+const $=id=>document.getElementById(id),RATE=44100;
+const rnd=(a,b)=>a+Math.random()*(b-a),any=(...a)=>a[Math.random()*a.length|0];
+const WAVES=[['square','Square'],['saw','Saw'],['triangle','Soft'],['sine','Pure'],['noise','Noise']];
+/* key, label, lowest, highest, curved (finer control at the low end) */
+const PARAMS=[['freq','Pitch',40,3000,true],['slide','Slide',-8,8],['attack','Fade in',0,.5],['hold','Length',0,.8],['decay','Fade out',.02,1.2,true],
+ ['jump','Pitch jump',-12,12],['jumpAt','Jump time',.01,.4],['vib','Wobble',0,1],['vibRate','Wobble speed',2,40],['duty','Thinness',.05,.5],['cut','Brightness',.02,1,true],['crunch','Crunch',0,1],['vol','Volume',.05,1]];
+const BASE={wave:'square',freq:440,slide:0,attack:0,hold:.1,decay:.2,jump:0,jumpAt:.07,vib:0,vibRate:10,duty:.5,cut:1,crunch:0,vol:.6};
+const PRESETS={
+ Coin:()=>({freq:rnd(800,1300),hold:rnd(.03,.08),decay:rnd(.18,.4),jump:any(4,5,7,12),jumpAt:rnd(.05,.09),duty:any(.5,.25)}),
+ Jump:()=>({freq:rnd(220,420),slide:rnd(2,4.5),hold:rnd(.06,.14),decay:rnd(.1,.2),duty:rnd(.2,.5)}),
+ Laser:()=>({wave:any('square','saw'),freq:rnd(900,2200),slide:rnd(-8,-4),hold:rnd(.04,.1),decay:rnd(.1,.22),duty:rnd(.1,.5)}),
+ Hit:()=>({wave:any('noise','saw','square'),freq:rnd(200,600),slide:rnd(-6,-2),hold:rnd(.01,.05),decay:rnd(.08,.2),cut:rnd(.2,.7)}),
+ Boom:()=>({wave:'noise',freq:rnd(60,220),slide:rnd(-2,0),hold:rnd(.15,.35),decay:rnd(.5,1.1),cut:rnd(.08,.3),crunch:rnd(0,.4),vol:.9}),
+ 'Power-up':()=>({wave:any('square','triangle'),freq:rnd(260,520),slide:rnd(1,3),hold:rnd(.2,.4),decay:rnd(.2,.4),vib:rnd(.2,.6),vibRate:rnd(10,24),duty:any(.5,.25)}),
+ Hurt:()=>({wave:any('saw','square'),freq:rnd(250,500),slide:rnd(-5,-2.5),hold:rnd(.04,.1),decay:rnd(.12,.25),crunch:rnd(.2,.6)}),
+ Click:()=>({wave:any('square','triangle','sine'),freq:rnd(600,1500),hold:rnd(.008,.025),decay:rnd(.02,.06)})};
+
+function render(p){const n=Math.max(1,Math.round((p.attack+p.hold+p.decay)*RATE)),out=new Float32Array(n);
+ let phase=0,noise=Math.random()*2-1,low=0,held=0;const step=1+Math.floor(p.crunch*p.crunch*24),levels=p.crunch?Math.round(64-p.crunch*56):0,k=p.cut>=1?1:p.cut*p.cut*.98+.01;
+ for(let i=0;i<n;i++){const t=i/RATE;
+  let f=p.freq*2**(p.slide*t)*(t>=p.jumpAt?2**(p.jump/12):1)*(1+Math.sin(t*p.vibRate*2*Math.PI)*p.vib*.25);f=Math.min(12000,Math.max(10,f));
+  phase+=f*(p.wave==='noise'?8:1)/RATE;if(phase>=1){phase%=1;noise=Math.random()*2-1}
+  let v=p.wave==='square'?(phase<p.duty?1:-1):p.wave==='saw'?phase*2-1:p.wave==='triangle'?1-4*Math.abs(phase-.5):p.wave==='sine'?Math.sin(phase*2*Math.PI):noise;
+  low+=(v-low)*k;v=low;
+  if(levels){if(i%step===0)held=Math.round(v*levels)/levels;v=held}
+  const env=t<p.attack?t/p.attack:t<p.attack+p.hold?1:Math.max(0,1-(t-p.attack-p.hold)/p.decay)**2;
+  out[i]=v*env}
+ /* same loudness for every sound, and no click at the end */
+ let peak=0;for(const v of out)peak=Math.max(peak,Math.abs(v));const gain=peak?p.vol*.95/peak:0,tail=Math.min(n,220);
+ for(let i=0;i<n;i++)out[i]*=gain*Math.min(1,(n-1-i)/tail);
+ return out}
+function wavBytes(a){const b=new DataView(new ArrayBuffer(44+a.length*2)),s=(at,t)=>[...t].forEach((c,i)=>b.setUint8(at+i,c.charCodeAt(0)));
+ s(0,'RIFF');b.setUint32(4,36+a.length*2,true);s(8,'WAVEfmt ');b.setUint32(16,16,true);b.setUint16(20,1,true);b.setUint16(22,1,true);b.setUint32(24,RATE,true);b.setUint32(28,RATE*2,true);b.setUint16(32,2,true);b.setUint16(34,16,true);s(36,'data');b.setUint32(40,a.length*2,true);
+ a.forEach((v,i)=>b.setInt16(44+i*2,Math.max(-1,Math.min(1,v))*32767,true));return new Uint8Array(b.buffer)}
+/* a plain ZIP, files stored as they are */
+const CRC=Array.from({length:256},(_,n)=>{for(let k=0;k<8;k++)n=n&1?0xedb88320^(n>>>1):n>>>1;return n>>>0});
+function zip(files){const enc=new TextEncoder(),parts=[],dir=[];let at=0;
+ const head=(sig,len)=>{const d=new DataView(new ArrayBuffer(len));d.setUint32(0,sig,true);return d};
+ for(const[name,data]of files){const n=enc.encode(name);let c=~0;for(const v of data)c=CRC[(c^v)&255]^(c>>>8);c=~c>>>0;
+  const l=head(0x04034b50,30);l.setUint16(4,20,true);l.setUint16(12,33,true);l.setUint32(14,c,true);l.setUint32(18,data.length,true);l.setUint32(22,data.length,true);l.setUint16(26,n.length,true);
+  const e=head(0x02014b50,46);e.setUint16(4,20,true);e.setUint16(6,20,true);e.setUint16(14,33,true);e.setUint32(16,c,true);e.setUint32(20,data.length,true);e.setUint32(24,data.length,true);e.setUint16(28,n.length,true);e.setUint32(42,at,true);
+  parts.push(l,n,data);dir.push(e,n);at+=30+n.length+data.length}
+ const size=dir.reduce((s,d)=>s+d.byteLength,0),end=head(0x06054b50,22);end.setUint16(8,files.length,true);end.setUint16(10,files.length,true);end.setUint32(12,size,true);end.setUint32(16,at,true);
+ return new Blob([...parts,...dir,end],{type:'application/zip'})}
+
+let cur={...BASE},history=[],saved=[],audio=null,playing=null;
+try{const d=JSON.parse(localStorage.getItem('sound-studio-v1'));if(d){cur=clean(d.cur);saved=d.saved.map(s=>({name:String(s.name).slice(0,30),p:clean(s.p)}))}}catch(e){}
+function clean(p){const o={...BASE};for(const[k,,a,b]of PARAMS)if(Number.isFinite(p?.[k]))o[k]=Math.min(b,Math.max(a,p[k]));if(WAVES.some(w=>w[0]===p?.wave))o.wave=p.wave;return o}
+function keep(){try{localStorage.setItem('sound-studio-v1',JSON.stringify({cur,saved}))}catch(e){note('Could not save on this device')}}
+function note(t){$('note').textContent=t}
+function play(){const data=render(cur);draw(data);
+ try{if(navigator.audioSession)navigator.audioSession.type='playback';audio||=new(window.AudioContext||window.webkitAudioContext)();if(audio.state!=='running')audio.resume();
+  const buf=audio.createBuffer(1,data.length,RATE);buf.getChannelData(0).set(data);try{playing?.stop()}catch(e){}playing=audio.createBufferSource();playing.buffer=buf;playing.connect(audio.destination);playing.start()}
+ catch(e){note('This browser would not play sound')}}
+function draw(data){const c=$('wave'),d=devicePixelRatio||1,w=c.width=c.clientWidth*d,h=c.height=c.clientHeight*d,x=c.getContext('2d'),step=data.length/w;x.fillStyle='#7fd18b';
+ for(let i=0;i<w;i++){let lo=0,hi=0;for(let j=Math.floor(i*step);j<(i+1)*step&&j<data.length;j++){lo=Math.min(lo,data[j]);hi=Math.max(hi,data[j])}x.fillRect(i,h/2-hi*h/2,1,Math.max(1,(hi-lo)*h/2))}}
+const remember=()=>{history.push({...cur});if(history.length>60)history.shift();$('back').disabled=false};
+/* slider position 0..1000 to value and back */
+const toValue=([,,a,b,curve],s)=>a+(b-a)*(curve?(s/1000)**2:s/1000);
+const toSlider=([,,a,b,curve],v)=>Math.round(1000*(curve?Math.sqrt((v-a)/(b-a)):(v-a)/(b-a)));
+function sync(){for(const q of PARAMS)$('p_'+q[0]).value=toSlider(q,cur[q[0]]);for(const b of $('waves').children)b.classList.toggle('on',b.dataset.w===cur.wave)}
+function use(p){remember();cur=p;sync();note('');play();keep()}
+const button=(text,fn)=>{const b=document.createElement('button');b.textContent=text;b.onclick=fn;return b};
+for(const k in PRESETS)$('presets').append(button(k,()=>{use({...BASE,...PRESETS[k]()});$('name').value=k.toLowerCase()}));
+for(const[w,label]of WAVES){const b=button(label,()=>use({...cur,wave:w}));b.dataset.w=w;$('waves').append(b)}
+for(const q of PARAMS){const l=document.createElement('label'),s=document.createElement('input');l.textContent=q[1];s.type='range';s.min=0;s.max=1000;s.id='p_'+q[0];
+ let started=false;s.oninput=()=>{if(!started){remember();started=true}cur[q[0]]=toValue(q,+s.value)};s.onchange=()=>{started=false;play();keep()};l.append(s);$('sliders').append(l)}
+$('play').onclick=play;
+$('vary').onclick=()=>{const p={...cur};for(const q of PARAMS){const[k,,a,b]=q;if(k==='vol'||Math.random()<.45)continue;
+  if(['attack','jump','vib','crunch','slide'].includes(k)&&!p[k])continue;
+  p[k]=Math.min(b,Math.max(a,toValue(q,Math.min(1000,Math.max(0,toSlider(q,p[k])+rnd(-70,70))))))}use(p)};
+$('back').onclick=()=>{cur=history.pop();$('back').disabled=!history.length;sync();play();keep()};
+/* file names: letters and numbers only, so game engines are happy */
+const fileName=t=>t.toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_+|_+$/g,'')||'sound';
+function list(){const l=$('list');l.textContent='';if(!saved.length){l.textContent='Nothing saved yet.';return}
+ saved.forEach((s,i)=>{const r=document.createElement('div');r.className='row';
+  const del=button('Delete',()=>{if(del.textContent!=='Sure?'){del.textContent='Sure?';setTimeout(()=>del.textContent='Delete',2500);return}saved.splice(i,1);keep();list()});
+  r.append(button('▶ '+s.name,()=>{use({...s.p});$('name').value=s.name}),del);l.append(r)})}
+$('save').onclick=()=>{const name=fileName($('name').value),s={name,p:{...cur}},i=saved.findIndex(q=>q.name===name);if(i<0)saved.unshift(s);else saved[i]=s;keep();list();note((i<0?'Saved ':'Replaced ')+name)};
+
+/* ---- getting files out: inside Claude, or the phone's share sheet on your own site ---- */
+let downloads=null;const inClaude=!!window.claude?.use,ready_=inClaude?claude.use('downloads').then(d=>downloads=d).catch(()=>{}):null;
+async function give(filename,blob){$('ready').textContent='';
+ if(inClaude){await ready_;if(!downloads)return note('Saving files is not available in this view');
+  /* .wav is not a file type Claude can hand over, so it travels inside a zip */
+  if(filename.endsWith('.wav')){blob=zip([[filename,new Uint8Array(await blob.arrayBuffer())]]);filename=filename.replace('.wav','.zip')}
+  try{await downloads.save({filename,data:blob});note('Saved '+filename)}catch(e){note(e.code==='declined'?'Not saved':'Could not save: '+(e.code||e.message))}return}
+ const file=new File([blob],filename,{type:blob.type});
+ const link=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000)};
+ $('ready').append(button('Save or share '+filename,async()=>{if(navigator.canShare?.({files:[file]})){try{await navigator.share({files:[file]})}catch(e){if(e.name==='AbortError')return;link()}}else link();$('ready').textContent=''}));
+ $('ready').scrollIntoView({block:'nearest'})}
+$('wav').onclick=()=>give(fileName($('name').value)+'.wav',new Blob([wavBytes(render(cur))],{type:'audio/wav'}));
+$('all').onclick=()=>{if(!saved.length)return note('Save a sound first');give('sounds.zip',zip(saved.map(s=>['sounds/'+s.name+'.wav',wavBytes(render(s.p))])))};
+sync();list();draw(render(cur));
+</script><script>if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js')</script></body></html>
